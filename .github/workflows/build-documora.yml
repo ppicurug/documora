@@ -1,0 +1,39 @@
+name: build-documora
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Clone upstream
+        run: git clone --depth 1 https://github.com/ossappscollective/OSS-DocumentScanner app-src
+      - name: Rebrand Documora
+        working-directory: app-src
+        run: |
+          sed -i "s/com.akylas.documentscanner/com.yandu.documora/g" nativescript.config.js
+          grep -rn "com.yandu.documora" nativescript.config.js
+      - name: Install deps
+        working-directory: app-src
+        run: |
+          npm install -g nativescript
+          npm install --ignore-scripts
+          git submodule update --init --recursive || true
+      - name: Build debug APK
+        working-directory: app-src
+        run: ns build android --env.sentry=0 --env.production=0 || ns build android
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: documora-android-apk
+          path: app-src/platforms/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: warn
