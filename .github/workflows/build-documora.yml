@@ -15,7 +15,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - name: Clone upstream
         run: git clone --depth 1 https://github.com/ossappscollective/OSS-DocumentScanner app-src
       - name: Rebrand Documora
@@ -32,7 +31,11 @@ jobs:
           yarn install --no-immutable
       - name: Build debug APK
         working-directory: app-src
-        run: ns build android --env.sentry=0 --env.production=0 || ns build android
+        run: |
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          ns build android --env.sentry=0 --env.production=0 || ns build android
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
