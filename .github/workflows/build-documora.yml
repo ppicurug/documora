@@ -15,6 +15,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
       - name: Clone upstream
         run: git clone --depth 1 https://github.com/ossappscollective/OSS-DocumentScanner app-src
       - name: Rebrand Documora
