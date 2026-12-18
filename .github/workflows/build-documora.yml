@@ -24,6 +24,7 @@ jobs:
         working-directory: app-src
         run: |
           sed -i "s/com.akylas.documentscanner/com.yandu.documora/g" nativescript.config.js
+          mv app/themes/com.akylas.documentscanner app/themes/com.yandu.documora
           grep -rn "com.yandu.documora" nativescript.config.js
       - name: Install deps
         working-directory: app-src
