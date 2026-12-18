@@ -6,6 +6,9 @@ on:
 jobs:
   android:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     timeout-minutes: 90
     steps:
       - uses: actions/setup-node@v4
@@ -32,11 +35,8 @@ jobs:
       - name: Build debug APK
         working-directory: app-src
         run: |
-          export ANDROID_HOME=/usr/local/lib/android/sdk
-          export ANDROID_SDK_ROOT=$ANDROID_HOME
-          ls $ANDROID_HOME
-          ls $ANDROID_HOME/platforms || true
-          ls $ANDROID_HOME/build-tools || true
+          export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          pip install six || pip3 install six || true
           ns doctor android || true
           ns build android --env.sentry=0 --env.production=0 || ns build android
       - name: Upload APK
