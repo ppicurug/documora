@@ -34,7 +34,10 @@ jobs:
         run: |
           export ANDROID_HOME=/usr/local/lib/android/sdk
           export ANDROID_SDK_ROOT=$ANDROID_HOME
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          ls $ANDROID_HOME
+          ls $ANDROID_HOME/platforms || true
+          ls $ANDROID_HOME/build-tools || true
+          ns doctor android || true
           ns build android --env.sentry=0 --env.production=0 || ns build android
       - name: Upload APK
         uses: actions/upload-artifact@v4
