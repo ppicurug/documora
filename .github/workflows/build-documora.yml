@@ -26,9 +26,9 @@ jobs:
         working-directory: app-src
         run: |
           npm install -g nativescript
+          git submodule update --init --recursive
           corepack enable
           yarn install
-          git submodule update --init --recursive || true
       - name: Build debug APK
         working-directory: app-src
         run: ns build android --env.sentry=0 --env.production=0 || ns build android
