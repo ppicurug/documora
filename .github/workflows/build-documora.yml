@@ -37,9 +37,10 @@ jobs:
         working-directory: app-src
         run: |
           export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-          pip install six || pip3 install six || true
+          export APP_BUILD_PATH=build/documentscanner
+          export APP_RESOURCES=App_Resources/documentscanner
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null || true
-          ns doctor android || true
+          bash scripts/native-libs/fetch.sh 4.13.0 5.5.1 android || true
           ns build android --env.sentry=0 --env.production=0 || ns build android
       - name: Upload APK
         uses: actions/upload-artifact@v4
