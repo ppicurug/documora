@@ -37,6 +37,7 @@ jobs:
         run: |
           export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
           pip install six || pip3 install six || true
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null || true
           ns doctor android || true
           ns build android --env.sentry=0 --env.production=0 || ns build android
       - name: Upload APK
