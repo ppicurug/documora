@@ -5,10 +5,7 @@ on:
     branches: [main]
 jobs:
   android:
-    runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/setup-node@v4
@@ -18,39 +15,78 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Clone upstream
-        run: git clone --depth 1 https://github.com/ossappscollective/OSS-DocumentScanner app-src
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools emulator
+      - name: Clone upstream with submodules
+        run: |
+          git clone --depth 1 https://github.com/ossappscollective/OSS-DocumentScanner app-src
+          cd app-src
+          git submodule update --init --recursive
       - name: Rebrand Documora
         working-directory: app-src
         run: |
-          sed -i "s/com.akylas.documentscanner/com.yandu.documora/g" nativescript.config.js
+          sed -i "s/com.akylas.documentscanner/com.yandu.documora/g" nativescript.config.js .env.ci.documentscanner
           mv app/themes/com.akylas.documentscanner app/themes/com.yandu.documora
-          grep -rn "com.yandu.documora" nativescript.config.js
+          grep -rn "com.yandu.documora" nativescript.config.js .env.ci.documentscanner
+      - name: Enable Corepack
+        working-directory: app-src
+        run: |
+          corepack enable
+          yarn config get globalFolder
+      - name: Install NativeScript CLI
+        run: |
+          python3 -m pip install --upgrade pip six
+          npm i -g @akylas/nativescript-cli --ignore-scripts --legacy-peer-deps
+          ns package-manager set yarn2
+          ns usage-reporting disable
+          ns error-reporting disable
+          ns --version
+      - name: Clean non-patch resolutions
+        working-directory: app-src
+        run: |
+          node -e '
+            const fs = require("fs");
+            try {
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              if (pkg.resolutions) {
+                pkg.resolutions = Object.fromEntries(
+                  Object.entries(pkg.resolutions).filter(([_, v]) => typeof v === "string" && v.startsWith("patch:"))
+                );
+              }
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
+            } catch (e) {
+              console.warn("Skipping cleanup: invalid package.json");
+            }
+          '
       - name: Install deps
         working-directory: app-src
-        run: |
-          npm install -g nativescript
-          git submodule update --init --recursive
-          corepack enable
-          yarn install --no-immutable
-      - name: Build debug APK
+        env:
+          YARN_ENABLE_IMMUTABLE_INSTALLS: false
+        run: yarn install --silent --no-immutable
+      - name: Load .env.ci and flavor env
         working-directory: app-src
         run: |
-          export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-          export APP_BUILD_PATH=build/documentscanner
-          export APP_RESOURCES=App_Resources/documentscanner
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null || true
-          bash scripts/native-libs/fetch.sh 4.13.0 5.5.1 android || true
-          git clone --depth 1 https://github.com/farfromrefug/nativescript-cli ../ns-cli
-          (cd ../ns-cli && npm run setup) || true
-          ls ../ns-cli/bin || true
-          ../ns-cli/bin/ns build android --env.sentry=0 --env.production=0 || true
-          find . -name dependencies.json -not -path './node_modules/*' | head
-          F=$(find . -name dependencies.json -not -path './node_modules/*' | head -1); mkdir -p build/platforms/android; [ -n "$F" ] && cp "$F" build/platforms/android/dependencies.json; ls build/platforms/android || true
-          ../ns-cli/bin/ns build android --env.sentry=0 --env.production=0
+          grep -hE '^(PROJECT_NAME|SENTRY_PROJECT|SENTRY_PREFIX|SENTRY_ORG|SOURCEMAP_REL_DIR|FASTLANE_OPT_OUT_USAGE|APP_ID|APP_BUILD_PATH|APP_RESOURCES|IGNORE_APP_SCOPE)=' .env.ci .env.ci.documentscanner | sed 's/="\([^"]*\)"$/=\1/' >> "$GITHUB_ENV"
+          grep -hE '^(APP_ID|APP_BUILD_PATH|APP_RESOURCES)=' .env.ci.documentscanner
+      - name: CI prepare (dev resources)
+        working-directory: app-src
+        run: sh scripts/ci.prepare.sh --platform android --flavor documentscanner
+      - name: Doctor and build debug APK
+        working-directory: app-src
+        run: |
+          ns doctor || true
+          ns build android --env.sentry=0 --env.production=0
+      - name: Locate APK
+        if: always()
+        run: find app-src -name '*.apk' -not -path '*/node_modules/*' | head -n 20
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: documora-android-apk
-          path: app-src/platforms/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          path: |
+            app-src/build/documentscanner/android/app/build/outputs/apk/**/*.apk
+            app-src/platforms/android/app/build/outputs/apk/**/*.apk
+            app-src/dist/*.apk
+          if-no-files-found: error
