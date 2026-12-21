@@ -7,7 +7,10 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -30,6 +33,12 @@ jobs:
           sed -i "s/com.akylas.documentscanner/com.yandu.documora/g" nativescript.config.js .env.ci.documentscanner
           mv app/themes/com.akylas.documentscanner app/themes/com.yandu.documora
           grep -rn "com.yandu.documora" nativescript.config.js .env.ci.documentscanner
+      - name: Tempel patch arsip Documora
+        working-directory: app-src
+        run: |
+          sed -i 's/\r$//' ../documora-arsip.patch
+          git apply ../documora-arsip.patch
+          grep -n "ind+eng" app/app.ts
       - name: Enable Corepack
         working-directory: app-src
         run: |
@@ -91,3 +100,12 @@ jobs:
             app-src/platforms/android/app/build/outputs/apk/**/*.apk
             app-src/dist/*.apk
           if-no-files-found: error
+
+      - name: Publish rilis APK langsung
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find app-src -name '*.apk' -not -path '*/node_modules/*' | head -n 1)
+          cp "$APK" documora.apk
+          gh release create "documora-${{ github.run_number }}" documora.apk --repo "${{ github.repository }}" --title "Documora build ${{ github.run_number }}" --notes "APK Documora: scan, OCR Indonesia, cari isi, kategori ASN, nama otomatis, pengingat masa berlaku." || gh release upload "documora-${{ github.run_number }}" documora.apk --repo "${{ github.repository }}" --clobber
