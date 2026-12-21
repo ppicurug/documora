@@ -1,0 +1,235 @@
+diff --git a/app/app.ts b/app/app.ts
+index fddc1c3..6c3d9d3 100644
+--- a/app/app.ts
++++ b/app/app.ts
+@@ -155,7 +155,11 @@ try {
+                     getImagePipeline().evictFromCache(imagePath);
+                 }
+             });
+-            await Promise.all([networkService.start(), securityService.start(), syncService.start(), ocrService.start(getCurrentISO3Language()), documentsService.start()]);
++            await Promise.all([networkService.start(), securityService.start(), syncService.start(), ocrService.start('ind+eng'), documentsService.start()]);
++            // Documora: kategori arsip ASN siap pakai sejak pertama dibuka
++            for (const kategori of ['SK', 'Sertifikat', 'Surat Tugas', 'Kinerja', 'Keluarga', 'Klinik']) {
++                await documentsService.createFolder(kategori);
++            }
+             Application.servicesStarted = true;
+             // DEV_LOG && console.log('servicesStarted');
+             Application.notify({ eventName: 'servicesStarted' });
+diff --git a/app/models/OCRDocument.ts b/app/models/OCRDocument.ts
+index d0de152..3652f05 100644
+--- a/app/models/OCRDocument.ts
++++ b/app/models/OCRDocument.ts
+@@ -36,6 +36,7 @@ import {
+     keepOriginalImages
+ } from '../utils/constants';
+ import { PKPass } from './PKPass';
++import { bacaSurat, namaOtomatis } from '~/services/documora';
+ 
+ export const sql = SqlQuery.createFromTemplateString;
+ 
+@@ -536,10 +537,42 @@ export class OCRDocument extends Observable implements Document {
+                 true,
+                 notify
+             );
++            if (pageIndex === 0) {
++                await this.terapkanArsipDocumora(ocrData.text);
++            }
+             return ocrData;
+         }
+     }
+ 
++    // Documora: sesudah OCR halaman pertama, beri nama otomatis, kategori ASN,
++    // dan masa berlaku (extra expire_on) untuk pengingat. Nama yang sudah
++    // diganti manual pengguna tidak ditimpa (penanda extra.documoraAuto).
++    async terapkanArsipDocumora(text?: string) {
++        if (!text?.trim()) return;
++        try {
++            const hasil = bacaSurat(text);
++            const extra: DocumentExtra = { ...(this.extra || {}) };
++            extra.documoraKategori = hasil.kategori;
++            if (hasil.nomor) extra.documoraNomor = hasil.nomor;
++            if (hasil.tanggal) extra.documoraTanggal = hasil.tanggal;
++            if (hasil.berlakuSampai) {
++                extra.expire_on = { type: ExtraFieldType.Date, value: hasil.berlakuSampai, kind: 'expire_on' };
++            }
++            const bolehGantiNama = !this.name || !this.extra?.documoraKategori || extra.documoraAuto === true;
++            const data: Partial<OCRDocument> = { extra };
++            if (bolehGantiNama) {
++                data.name = namaOtomatis(hasil, this.createdDate || Date.now());
++                extra.documoraAuto = true;
++            }
++            await this.save(data);
++            if (!this.folders?.length) {
++                await this.setFolder({ folderName: hasil.kategori });
++            }
++        } catch (error) {
++            console.error('terapkanArsipDocumora', error);
++        }
++    }
++
+     async updatePage(pageIndex, data: Partial<Page>, imageUpdated = false, saveDoc = true, notify = true) {
+         //compute diff update
+         const page = this.pages[pageIndex];
+diff --git a/app/services/documora.test.ts b/app/services/documora.test.ts
+new file mode 100644
+index 0000000..dfd00ef
+--- /dev/null
++++ b/app/services/documora.test.ts
+@@ -0,0 +1,39 @@
++import { describe, expect, test } from 'vitest';
++import { bacaSurat, cariTanggal, namaOtomatis, statusPengingat, tebakKategori } from './documora';
++
++describe('documora bacaSurat', () => {
++    test('surat tugas lengkap', () => {
++        const hasil = bacaSurat(
++            'SURAT TUGAS\nNomor: ST-123/PPI/2026\nPerihal: Pelatihan Instruktur Terbang\nCurug, 21 Desember 2026'
++        );
++        expect(hasil.nomor).toBe('ST-123/PPI/2026');
++        expect(hasil.perihal).toBe('Pelatihan Instruktur Terbang');
++        expect(hasil.kategori).toBe('Surat Tugas');
++        expect(new Date(hasil.tanggal!).getFullYear()).toBe(2026);
++    });
++    test('SK kenaikan pangkat + masa berlaku', () => {
++        const hasil = bacaSurat(
++            'SURAT KEPUTUSAN KENAIKAN PANGKAT\nNomor: SK.45/2026\nBerlaku sampai dengan 31 Desember 2028\nDitetapkan 1 Januari 2026'
++        );
++        expect(hasil.kategori).toBe('SK');
++        expect(new Date(hasil.berlakuSampai!).getFullYear()).toBe(2028);
++        expect(new Date(hasil.tanggal!).getFullYear()).toBe(2026);
++    });
++    test('sertifikat STR', () => {
++        expect(tebakKategori('SERTIFIKAT Surat Tanda Registrasi Dokter Gigi')).toBe('Sertifikat');
++    });
++    test('tanggal angka dan nama bulan', () => {
++        expect(cariTanggal('21-12-2026 dan 5 Januari 2027')).toHaveLength(2);
++        expect(cariTanggal('32 Desember 2026')).toHaveLength(0);
++    });
++    test('nama otomatis', () => {
++        const hasil = bacaSurat('SURAT TUGAS\nNomor: ST-1/2026\nHal: Diklat\n2 Februari 2026');
++        expect(namaOtomatis(hasil, Date.now())).toBe('2026-02-02 Surat Tugas - Diklat (ST-1/2026)');
++    });
++    test('pengingat', () => {
++        const sekarang = new Date(2026, 11, 21).getTime();
++        expect(statusPengingat(new Date(2026, 11, 20).getTime(), sekarang).status).toBe('lewat');
++        expect(statusPengingat(new Date(2027, 0, 10).getTime(), sekarang).status).toBe('segera');
++        expect(statusPengingat(new Date(2027, 11, 21).getTime(), sekarang).status).toBe('aman');
++    });
++});
+diff --git a/app/services/documora.ts b/app/services/documora.ts
+new file mode 100644
+index 0000000..4ab89ff
+--- /dev/null
++++ b/app/services/documora.ts
+@@ -0,0 +1,112 @@
++// Documora: arsip pribadi pegawai di atas fondasi OSS Document Scanner (MIT).
++// Logika murni: baca nomor surat/tanggal/perihal dari teks OCR, tebak kategori ASN,
++// nama file otomatis, dan masa berlaku untuk pengingat. Tanpa dependensi native,
++// supaya bisa dites unit dan dipakai ulang di UI mana pun.
++
++export const KATEGORI_ASN = ['SK', 'Sertifikat', 'Surat Tugas', 'Kinerja', 'Keluarga', 'Klinik'] as const;
++export type KategoriASN = (typeof KATEGORI_ASN)[number];
++
++export interface HasilBacaSurat {
++    nomor?: string;
++    /** epoch ms tanggal surat */
++    tanggal?: number;
++    perihal?: string;
++    kategori: KategoriASN;
++    /** epoch ms masa berlaku berakhir (untuk pengingat) */
++    berlakuSampai?: number;
++}
++
++const BULAN: Record<string, number> = {
++    januari: 0, februari: 1, maret: 2, april: 3, mei: 4, juni: 5,
++    juli: 6, agustus: 7, september: 8, oktober: 9, november: 10, desember: 11,
++    jan: 0, feb: 1, mar: 2, apr: 3, jun: 5, jul: 6, agu: 7, ags: 7, sep: 8, okt: 9, nov: 10, des: 11
++};
++
++function tanggalDariBagian(hari: number, bulan: number, tahun: number): number | undefined {
++    if (hari < 1 || hari > 31 || bulan < 0 || bulan > 11 || tahun < 1900 || tahun > 2200) return undefined;
++    const d = new Date(tahun, bulan, hari);
++    return d.getDate() === hari && d.getMonth() === bulan ? d.getTime() : undefined;
++}
++
++/** Semua tanggal Indonesia di teks: "21 Desember 2026", "21-12-2026", "21/12/2026". */
++export function cariTanggal(text: string): { tanggal: number; index: number }[] {
++    const hasil: { tanggal: number; index: number }[] = [];
++    const reNama = /(\d{1,2})\s+(Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember|Jan|Feb|Mar|Apr|Jun|Jul|Agu|Ags|Sep|Okt|Nov|Des)\.?\s+(\d{4})/gi;
++    let m: RegExpExecArray | null;
++    while ((m = reNama.exec(text))) {
++        const t = tanggalDariBagian(+m[1], BULAN[m[2].toLowerCase()], +m[3]);
++        if (t) hasil.push({ tanggal: t, index: m.index });
++    }
++    const reAngka = /\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/g;
++    while ((m = reAngka.exec(text))) {
++        const t = tanggalDariBagian(+m[1], +m[2] - 1, +m[3]);
++        if (t) hasil.push({ tanggal: t, index: m.index });
++    }
++    return hasil.sort((a, b) => a.index - b.index);
++}
++
++const POLA_KATEGORI: [KategoriASN, RegExp][] = [
++    ['Surat Tugas', /surat\s+tugas|surat\s+perintah\s+(tugas|perjalanan)|sppd|perjalanan\s+dinas/i],
++    ['SK', /surat\s+keputusan|keputusan\s+(kepala|menteri|direktur|rektor|bupati|wali\s*kota|gubernur)|penetapan|pengangkatan|kenaikan\s+pangkat|\bSK\b/],
++    ['Sertifikat', /sertifikat|piagam|ijazah|transkrip|surat\s+tanda\s+registrasi|\bSTR\b|lisensi|akreditasi/i],
++    ['Kinerja', /sasaran\s+kinerja|penilaian\s+kinerja|\bSKP\b|e-?kinerja|angka\s+kredit|\bPAK\b|dupak/i],
++    ['Klinik', /surat\s+keterangan\s+(sakit|sehat|dokter)|rekam\s+medis|diagnosis|resep|klinik|rumah\s+sakit|puskesmas/i],
++    ['Keluarga', /kartu\s+keluarga|akta\s+(kelahiran|perkawinan|nikah)|buku\s+nikah|kartu\s+tanda\s+penduduk|\bKTP\b|\bKK\b/i]
++];
++
++export function tebakKategori(text: string): KategoriASN {
++    for (const [kategori, pola] of POLA_KATEGORI) {
++        if (pola.test(text)) return kategori;
++    }
++    return 'Keluarga';
++}
++
++/** Baca metadata surat dari teks OCR halaman pertama. */
++export function bacaSurat(text: string): HasilBacaSurat {
++    const bersih = (text || '').replace(/\r/g, '');
++    const nomorMatch =
++        bersih.match(/Nomor\s*[:.]?\s*([A-Za-z0-9][A-Za-z0-9./-]{2,})/i) ||
++        bersih.match(/\bNo\.?\s*[:.]?\s*([A-Za-z0-9][A-Za-z0-9./-]{2,})/i);
++    const perihalMatch = bersih.match(/(?:Perihal|Hal)\s*[:.]?\s*([^\n]{3,120})/i);
++    const tanggalList = cariTanggal(bersih);
++
++    // masa berlaku: tanggal pertama sesudah kata kunci berlaku/berakhir/valid
++    let berlakuSampai: number | undefined;
++    const kunci = bersih.search(/berlaku\s+(sampai|hingga|s\.?\s?d\.?)|masa\s+berlaku|berakhir|valid\s+(until|thru)/i);
++    if (kunci >= 0) {
++        berlakuSampai = tanggalList.find((t) => t.index > kunci)?.tanggal;
++    }
++
++    return {
++        nomor: nomorMatch?.[1]?.replace(/[.,;]+$/, ''),
++        tanggal: tanggalList.find((t) => t.tanggal !== berlakuSampai)?.tanggal ?? tanggalList[0]?.tanggal,
++        perihal: perihalMatch?.[1]?.trim().replace(/\s+/g, ' '),
++        kategori: tebakKategori(bersih),
++        berlakuSampai
++    };
++}
++
++function pad(n: number) {
++    return String(n).padStart(2, '0');
++}
++
++export function formatTanggalFile(epoch: number): string {
++    const d = new Date(epoch);
++    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
++}
++
++/** Nama dokumen otomatis: "2026-12-21 Surat Tugas - Pelatihan (ST-123/2026)". */
++export function namaOtomatis(hasil: HasilBacaSurat, fallbackTanggal: number): string {
++    const tanggal = formatTanggalFile(hasil.tanggal ?? fallbackTanggal);
++    const inti = hasil.perihal ? `${hasil.kategori} - ${hasil.perihal}` : hasil.kategori;
++    const nomor = hasil.nomor ? ` (${hasil.nomor})` : '';
++    return `${tanggal} ${inti}${nomor}`.slice(0, 120).trim();
++}
++
++export type StatusPengingat = 'lewat' | 'segera' | 'aman';
++
++/** Pengingat masa berlaku: lewat, segera (<= 30 hari), atau aman. */
++export function statusPengingat(berlakuSampai: number, sekarang: number = Date.now()): { status: StatusPengingat; sisaHari: number } {
++    const sisaHari = Math.floor((berlakuSampai - sekarang) / 86400000);
++    return { status: sisaHari < 0 ? 'lewat' : sisaHari <= 30 ? 'segera' : 'aman', sisaHari };
++}
