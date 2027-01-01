@@ -1,3 +1,19 @@
+diff --git a/App_Resources/documentscanner/Android/src/main/res/values/colors.xml b/App_Resources/documentscanner/Android/src/main/res/values/colors.xml
+index 95e116f..641ca2a 100644
+--- a/App_Resources/documentscanner/Android/src/main/res/values/colors.xml
++++ b/App_Resources/documentscanner/Android/src/main/res/values/colors.xml
+@@ -1,8 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <color name="shortcut_background">#F5F5F5</color>
+-    <color name="ic_launcher_background">#FFFBFF</color>
+-    <color name="icon_background">#2FBF71</color>
++    <color name="shortcut_background">#149E6B</color>
++    <color name="ic_launcher_background">#149E6B</color>
++    <color name="icon_background">#149E6B</color>
+     <color name="seed">#2FBF71</color>
+ 
+     <color name="md_theme_primary">#2E6A44</color>
 diff --git a/app/app.ts b/app/app.ts
 index fddc1c3..6c3d9d3 100644
 --- a/app/app.ts
@@ -15,6 +31,317 @@ index fddc1c3..6c3d9d3 100644
              Application.servicesStarted = true;
              // DEV_LOG && console.log('servicesStarted');
              Application.notify({ eventName: 'servicesStarted' });
+diff --git a/app/components/DocumoraChecklist.svelte b/app/components/DocumoraChecklist.svelte
+new file mode 100644
+index 0000000..0a19f0f
+--- /dev/null
++++ b/app/components/DocumoraChecklist.svelte
+@@ -0,0 +1,172 @@
++<script context="module" lang="ts">
++    import { ApplicationSettings } from '@nativescript/core';
++    import { showSnack } from '@shared/utils/ui';
++    import { goBack } from '@shared/utils/svelte/ui';
++    import FormTextField from '~/components/common/FormTextField.svelte';
++    import { lc } from '~/helpers/locale';
++    import { colors, fontScale } from '~/variables';
++
++    type ChecklistItem = { label: string; done: boolean };
++    type Checklist = { name: string; items: ChecklistItem[]; draft?: string };
++</script>
++
++<script lang="ts">
++    $: ({ colorOnBackground, colorOnSurfaceVariant } = $colors);
++
++    // Documora: checklist berkas ASN bawaan + checklist buatan sendiri (demo simpel 29 Des).
++    // Tersimpan lokal di ApplicationSettings, sama seperti demo (localStorage).
++    let asnDone: boolean[] = JSON.parse(ApplicationSettings.getString('documora_asn_checklist', '[true,true,true,false]'));
++    let myLists: Checklist[] = JSON.parse(ApplicationSettings.getString('documora_checklists', '[]'));
++    let showForm = false;
++    let newName = '';
++    let newItem = '';
++    let draftItems: string[] = [];
++
++    $: asnLabels = ['KTP & KK', 'SK CPNS / PPPK', lc('documora_diploma'), 'NPWP'];
++    $: asnMissing = asnDone.filter((done) => !done).length;
++    $: asnPct = Math.round(((asnDone.length - asnMissing) / asnDone.length) * 100);
++
++    function saveAsn() {
++        ApplicationSettings.setString('documora_asn_checklist', JSON.stringify(asnDone));
++        asnDone = asnDone;
++    }
++    function saveLists() {
++        ApplicationSettings.setString(
++            'documora_checklists',
++            JSON.stringify(myLists.map((list) => ({ name: list.name, items: list.items })))
++        );
++        myLists = myLists;
++    }
++    function addDraftItem() {
++        const value = newItem.trim();
++        if (!value) return;
++        draftItems = [...draftItems, value];
++        newItem = '';
++    }
++    function saveChecklist() {
++        const pending = newItem.trim();
++        const items = pending ? [...draftItems, pending] : draftItems;
++        if (!newName.trim() || !items.length) {
++            showSnack({ message: lc('documora_need') });
++            return;
++        }
++        myLists = [...myLists, { name: newName.trim(), items: items.map((label) => ({ label, done: false })), draft: '' }];
++        newName = '';
++        newItem = '';
++        draftItems = [];
++        showForm = false;
++        saveLists();
++        showSnack({ message: lc('documora_saved') });
++    }
++    function listPct(list: Checklist) {
++        return list.items.length ? Math.round((list.items.filter((item) => item.done).length / list.items.length) * 100) : 0;
++    }
++    function addItem(list: Checklist) {
++        const value = (list.draft || '').trim();
++        if (!value) return;
++        list.items = [...list.items, { label: value, done: false }];
++        list.draft = '';
++        saveLists();
++    }
++</script>
++
++<appPage id="documoraChecklist">
++    <appBar color={colorOnBackground} iosIconRenderingMode="alwaysTemplate" size="small" title={lc('documora_checklist')} titleAlignment="leading" ios:translucent={true}>
++        {#if __ANDROID__}
++            <navigationButton {...{ 'android.systemIcon': 'ic_menu_back' }} on:tap={() => goBack()} />
++        {/if}
++    </appBar>
++    <scrollview>
++        <stacklayout padding="16">
++            <stacklayout backgroundColor="#0d9488" borderRadius={22} padding="18">
++                <label color="white" fontSize={20 * $fontScale} fontWeight="bold" text={lc('documora_checklist_title')} textWrap={true} />
++                <label color="white" fontSize={14 * $fontScale} marginTop={6} opacity={0.92} text={lc('documora_checklist_subtitle')} textWrap={true} />
++            </stacklayout>
++
++            <stacklayout borderColor="#e0ece6" borderRadius={18} borderWidth={1} marginTop={12} padding="14">
++                {#each asnLabels as label, i}
++                    <gridlayout columns="auto,*" padding="8 0">
++                        <checkbox checked={asnDone[i]} verticalAlignment="center" on:checkedChange={(event) => { asnDone[i] = event.value; saveAsn(); }} />
++                        <stacklayout col={1} verticalAlignment="center">
++                            <label color={colorOnBackground} fontSize={16 * $fontScale} fontWeight="bold" text={label} textWrap={true} />
++                            {#if i === 3 && !asnDone[i]}
++                                <label color={colorOnSurfaceVariant} fontSize={13 * $fontScale} text={lc('documora_scan_now')} textWrap={true} />
++                            {/if}
++                        </stacklayout>
++                    </gridlayout>
++                {/each}
++                <gridlayout backgroundColor="#e2eee8" borderRadius={99} columns="{asnPct}*,{100 - asnPct}*" height={9} marginTop={9}>
++                    <stacklayout backgroundColor="#22c55e" borderRadius={99} col={0} />
++                </gridlayout>
++                <label
++                    color={colorOnBackground}
++                    fontSize={14 * $fontScale}
++                    fontWeight="bold"
++                    marginTop={8}
++                    text={asnMissing ? lc('documora_progress', asnPct, asnMissing) : lc('documora_progress_done', asnPct)}
++                    textWrap={true} />
++            </stacklayout>
++
++            <uibutton height={52} marginTop={12} text={lc('documora_create_checklist')} variant="contained" on:tap={() => (showForm = !showForm)} />
++
++            {#if showForm}
++                <stacklayout borderColor="#e0ece6" borderRadius={18} borderWidth={1} marginTop={12} padding="14">
++                    <label color={colorOnBackground} fontSize={16 * $fontScale} fontWeight="bold" text={lc('documora_new_checklist')} />
++                    <FormTextField label={lc('documora_checklist_name_hint')} bind:text={newName} />
++                    <FormTextField label={lc('documora_item_hint')} bind:text={newItem} />
++                    {#each draftItems as item, i}
++                        <gridlayout columns="*,auto" padding="6 0">
++                            <label color={colorOnBackground} fontSize={15 * $fontScale} text={item} textWrap={true} verticalAlignment="center" />
++                            <label col={1} color="#b3261e" fontSize={16 * $fontScale} padding="4 8" text="✕" on:tap={() => (draftItems = draftItems.filter((_, index) => index !== i))} />
++                        </gridlayout>
++                    {/each}
++                    <gridlayout columns="*,*" marginTop={10}>
++                        <uibutton col={0} text={lc('documora_add_file')} variant="text" on:tap={addDraftItem} />
++                        <uibutton col={1} text={lc('documora_save_checklist')} variant="contained" on:tap={saveChecklist} />
++                    </gridlayout>
++                </stacklayout>
++            {/if}
++
++            <label color={colorOnBackground} fontSize={17 * $fontScale} fontWeight="bold" marginTop={20} text={lc('documora_my_checklists')} />
++            {#if !myLists.length}
++                <label color={colorOnSurfaceVariant} fontSize={14 * $fontScale} marginTop={6} text={lc('documora_no_checklists')} textWrap={true} />
++            {/if}
++            {#each myLists as list, li}
++                <stacklayout borderColor="#e0ece6" borderRadius={18} borderWidth={1} marginTop={12} padding="14">
++                    <label color={colorOnBackground} fontSize={16 * $fontScale} fontWeight="bold" text={list.name} textWrap={true} />
++                    <label
++                        color={colorOnSurfaceVariant}
++                        fontSize={13 * $fontScale}
++                        marginTop={4}
++                        text={lc('documora_list_progress', list.items.filter((item) => item.done).length, list.items.length, listPct(list))}
++                        textWrap={true} />
++                    <gridlayout backgroundColor="#e2eee8" borderRadius={99} columns="{listPct(list)}*,{100 - listPct(list)}*" height={9} marginTop={9}>
++                        <stacklayout backgroundColor="#22c55e" borderRadius={99} col={0} />
++                    </gridlayout>
++                    {#each list.items as item, ii}
++                        <gridlayout columns="auto,*,auto" padding="8 0">
++                            <checkbox checked={item.done} verticalAlignment="center" on:checkedChange={(event) => { item.done = event.value; saveLists(); }} />
++                            <label col={1} color={colorOnBackground} fontSize={15 * $fontScale} text={item.label} textWrap={true} verticalAlignment="center" />
++                            <label
++                                col={2}
++                                color="#b3261e"
++                                fontSize={16 * $fontScale}
++                                padding="4 8"
++                                text="✕"
++                                on:tap={() => { list.items = list.items.filter((_, index) => index !== ii); saveLists(); }} />
++                        </gridlayout>
++                    {/each}
++                    <FormTextField label={lc('documora_item_hint')} bind:text={list.draft} />
++                    <gridlayout columns="*,*" marginTop={10}>
++                        <uibutton col={0} text={lc('documora_add_file')} variant="text" on:tap={() => addItem(list)} />
++                        <uibutton
++                            col={1}
++                            text={lc('documora_delete_checklist')}
++                            variant="text"
++                            on:tap={() => { myLists = myLists.filter((_, index) => index !== li); saveLists(); }} />
++                    </gridlayout>
++                </stacklayout>
++            {/each}
++        </stacklayout>
++    </scrollview>
++</appPage>
+diff --git a/app/components/list/MainList.svelte b/app/components/list/MainList.svelte
+index 92d751b..87edf00 100644
+--- a/app/components/list/MainList.svelte
++++ b/app/components/list/MainList.svelte
+@@ -1178,6 +1178,10 @@
+         const Settings = (await import('~/components/settings/Settings.svelte')).default;
+         navigate({ page: Settings });
+     });
++    const openChecklist = tryCatchFunction(async () => {
++        const DocumoraChecklist = (await import('~/components/DocumoraChecklist.svelte')).default;
++        navigate({ page: DocumoraChecklist });
++    });
+     const openTrash = tryCatchFunction(async () => {
+         const TrashList = (await import('~/components/list/TrashList.svelte')).default;
+         navigate({ page: TrashList });
+@@ -1234,9 +1238,9 @@
+     $: trashMenuItems = !isTrash && trashEnabled ? [{ title: lc('open_trash'), icon: appIcon('trash'), onSelect: openTrash }] : [];
+     const newFolderMenuItem: MenuItem = { title: lc('new_folder'), icon: appIcon('new_folder'), onSelect: createFolder };
+     let iosMenu: MenuItem[];
+-    $: iosMenu = [{ title: lc('view_style'), icon: appIcon('view_style'), items: getIOSViewStyleItems(viewStyle, folderViewStyle, sortOrder) }, newFolderMenuItem, ...trashMenuItems];
++    $: iosMenu = [{ title: lc('view_style'), icon: appIcon('view_style'), items: getIOSViewStyleItems(viewStyle, folderViewStyle, sortOrder) }, newFolderMenuItem, { title: lc('documora_checklist'), icon: appIcon('check'), onSelect: openChecklist }, ...trashMenuItems];
+     let optionsMenu: MenuItem[];
+-    $: optionsMenu = [newFolderMenuItem, ...trashMenuItems, { title: lc('preferences'), icon: appIcon('settings'), onSelect: openPreferences }];
++    $: optionsMenu = [newFolderMenuItem, { title: lc('documora_checklist'), icon: appIcon('check'), onSelect: openChecklist }, ...trashMenuItems, { title: lc('preferences'), icon: appIcon('settings'), onSelect: openPreferences }];
+ 
+     function onSearchChange(event: { text: string }) {
+         const query = event.text?.toLowerCase();
+diff --git a/app/i18n/en.json b/app/i18n/en.json
+index 1289640..3e4b103 100644
+--- a/app/i18n/en.json
++++ b/app/i18n/en.json
+@@ -14,7 +14,12 @@
+     },
+     "$com.akylas.documentscanner": {
+         "app": {
+-            "name": "OSS Document Scanner"
++            "name": "Documora"
++        }
++    },
++    "$com.yandu.documora": {
++        "app": {
++            "name": "Documora"
+         }
+     },
+     "a3": "a3",
+@@ -42,7 +47,7 @@
+     "always_show_card_name": "always show card names",
+     "api_token": "API token",
+     "app": {
+-        "name": "OSS Document Scanner"
++        "name": "Documora"
+     },
+     "appearance": "Appearance",
+     "appearance_settings": "theme and other appearance settings",
+@@ -189,6 +194,25 @@
+     "detect_qrcode": "detect QRCode",
+     "disable": "disable",
+     "disabled": "disabled",
++    "documora_add_file": "Add file",
++    "documora_checklist": "Checklist",
++    "documora_checklist_name_hint": "Checklist name, e.g. Flight Files",
++    "documora_checklist_subtitle": "The must-haves. One look shows what is missing.",
++    "documora_checklist_title": "Civil Servant File Checklist",
++    "documora_create_checklist": "Create My Own Checklist",
++    "documora_delete_checklist": "Delete checklist",
++    "documora_diploma": "Diploma & Transcript",
++    "documora_item_hint": "File name, e.g. License",
++    "documora_list_progress": "%1$s/%2$s files · %3$s% complete",
++    "documora_my_checklists": "My checklists",
++    "documora_need": "Fill in a checklist name and at least 1 file first",
++    "documora_new_checklist": "New checklist",
++    "documora_no_checklists": "No checklist of yours yet. Tap Create My Own Checklist.",
++    "documora_progress": "%1$s% complete · %2$s file missing",
++    "documora_progress_done": "%1$s% complete",
++    "documora_save_checklist": "Save checklist",
++    "documora_saved": "Checklist saved ✅",
++    "documora_scan_now": "Scan it now, takes 1 minute",
+     "document_date_format_desc": "defines the date format used for document names\n* use %1$s for %2$s format\n* use %3$s for epoch (duration in ms since 1970) timestamp\n* use custom format using %4$s. You can find more %5$s",
+     "document_detection": "document detection",
+     "document_detection_settings": "document detection settings",
+diff --git a/app/i18n/id.json b/app/i18n/id.json
+index 2aea01b..fc487c7 100644
+--- a/app/i18n/id.json
++++ b/app/i18n/id.json
+@@ -14,7 +14,12 @@
+     },
+     "$com.akylas.documentscanner": {
+         "app": {
+-            "name": "Pemindai Dokumen OSS"
++            "name": "Documora"
++        }
++    },
++    "$com.yandu.documora": {
++        "app": {
++            "name": "Documora"
+         }
+     },
+     "a3": "a3",
+@@ -36,7 +41,7 @@
+     "always_show_card_name": "selalu tampilkan nama kartu",
+     "api_token": "token API",
+     "app": {
+-        "name": "Pemindai Dokumen OSS"
++        "name": "Documora"
+     },
+     "appearance": "Tampilan",
+     "appearance_settings": "pengaturan tema dan tampilan lainnya",
+@@ -151,6 +156,25 @@
+     "detect_qrcode": "deteksi kode QR",
+     "disable": "nonaktifkan",
+     "disabled": "dinonaktifkan",
++    "documora_add_file": "Tambah berkas",
++    "documora_checklist": "Checklist",
++    "documora_checklist_name_hint": "Nama checklist, mis. Berkas Terbang",
++    "documora_checklist_subtitle": "Yang wajib punya, sekali lihat ketahuan kurangnya.",
++    "documora_checklist_title": "Checklist Berkas ASN",
++    "documora_create_checklist": "Buat Checklist Sendiri",
++    "documora_delete_checklist": "Hapus checklist",
++    "documora_diploma": "Ijazah & Transkrip",
++    "documora_item_hint": "Nama berkas, mis. Lisensi",
++    "documora_list_progress": "%1$s/%2$s berkas · %3$s% lengkap",
++    "documora_my_checklists": "Checklist saya",
++    "documora_need": "Isi nama checklist dan minimal 1 berkas dulu ya",
++    "documora_new_checklist": "Checklist baru",
++    "documora_no_checklists": "Belum ada checklist buatanmu. Tap Buat Checklist Sendiri.",
++    "documora_progress": "%1$s% lengkap · kurang %2$s berkas",
++    "documora_progress_done": "%1$s% lengkap",
++    "documora_save_checklist": "Simpan checklist",
++    "documora_saved": "Checklist tersimpan ✅",
++    "documora_scan_now": "Scan sekarang, 1 menit",
+     "document_date_format_desc": "atur format penanggalan yang diterapkan pada nama dokumen\n*gunakan %1$s sebagai format %2$s\n*gunakan %3$s sebagai kurun cap waktu (satuan kurun dalam ms)\n*gunakan format kustom dengan %4$s. Cari format lain %5$s",
+     "document_detection": "deteksi dokumen",
+     "document_detection_settings": "pengaturan deteksi dokumen",
 diff --git a/app/models/OCRDocument.ts b/app/models/OCRDocument.ts
 index d0de152..3652f05 100644
 --- a/app/models/OCRDocument.ts
