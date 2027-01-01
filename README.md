@@ -12,5 +12,5 @@ Secret tanda tangan tetap di GitHub Secrets, tidak ditulis di repo.
 Isi dapur:
 - `documora-arsip.patch` — patch di atas upstream (arsip ASN, checklist, nama Documora, bahasa ID/EN).
 - `ikon/d-hijau-keluarga.png.b64` — ikon final D hijau (base64 teks; push konektor hanya UTF-8).
-- `pasang-ikon.py` — generate launcher/round/shortcut/splash semua density saat build.
+- `pasang-ikon.py` — generate launcher/round/shortcut/splash semua density saat build (juga tertanam di patch lewat `scripts/ci.prepare.sh`, jadi workflow lama tetap memasang ikon).
 - `.github/workflows/build-documora.yml` — build Android + rilis APK langsung.
